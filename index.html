@@ -1,0 +1,418 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>メモ帳</title>
+    <link rel="icon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'%3E%3Crect width='100' height='100' fill='%231e1e1e'/%3E%3Crect x='15' y='10' width='70' height='80' rx='4' fill='%232d2d2d' stroke='%234ec9b0' stroke-width='2'/%3E%3Cline x1='25' y1='25' x2='75' y2='25' stroke='%23d4d4d4' stroke-width='2' stroke-linecap='round'/%3E%3Cline x1='25' y1='35' x2='75' y2='35' stroke='%23d4d4d4' stroke-width='2' stroke-linecap='round'/%3E%3Cline x1='25' y1='45' x2='60' y2='45' stroke='%23d4d4d4' stroke-width='2' stroke-linecap='round'/%3E%3Cline x1='25' y1='55' x2='70' y2='55' stroke='%23858585' stroke-width='2' stroke-linecap='round'/%3E%3C/svg%3E">
+    <style>
+        * {
+            margin: 0;
+            padding: 0;
+            box-sizing: border-box;
+        }
+
+        body {
+            font-family: 'UDEV Gothic NF', monospace;
+            background-color: #1e1e1e;
+            color: #d4d4d4;
+            height: 100vh;
+            display: flex;
+            flex-direction: column;
+        }
+
+        .header {
+            background-color: #2d2d2d;
+            padding: 12px 20px;
+            border-bottom: 1px solid #3e3e3e;
+            display: flex;
+            justify-content: space-between;
+            align-items: center;
+            gap: 20px;
+        }
+
+        .header h1 {
+            font-size: 16px;
+            font-weight: normal;
+        }
+
+        .header-left {
+            display: flex;
+            align-items: center;
+            gap: 12px;
+        }
+
+        .header-right {
+            display: flex;
+            align-items: center;
+            gap: 12px;
+        }
+
+        .btn {
+            background-color: #3e3e3e;
+            color: #d4d4d4;
+            border: 1px solid #4e4e4e;
+            padding: 6px 12px;
+            font-size: 12px;
+            font-family: 'UDEV Gothic NF', monospace;
+            cursor: pointer;
+            border-radius: 4px;
+            transition: background-color 0.2s;
+        }
+
+        .btn:hover {
+            background-color: #4e4e4e;
+        }
+
+        .btn:active {
+            background-color: #2e2e2e;
+        }
+
+        .status {
+            font-size: 12px;
+            color: #858585;
+        }
+
+        .status.saved {
+            color: #4ec9b0;
+        }
+
+        .editor-container {
+            flex: 1;
+            display: flex;
+            justify-content: center;
+            overflow: hidden;
+            padding: 0 40px;
+        }
+
+        #editor {
+            flex: 1;
+            max-width: 1200px;
+            padding: 20px;
+            font-family: 'UDEV Gothic NF', monospace;
+            font-size: 14px;
+            line-height: 1.6;
+            background-color: #1e1e1e;
+            color: #d4d4d4;
+            border: none;
+            outline: none;
+            resize: none;
+            overflow-y: auto;
+        }
+
+        #editor::placeholder {
+            color: #585858;
+        }
+
+        /* スクロールバーのスタイル */
+        #editor::-webkit-scrollbar {
+            width: 12px;
+        }
+
+        #editor::-webkit-scrollbar-track {
+            background: #1e1e1e;
+        }
+
+        #editor::-webkit-scrollbar-thumb {
+            background: #424242;
+            border-radius: 6px;
+        }
+
+        #editor::-webkit-scrollbar-thumb:hover {
+            background: #4e4e4e;
+        }
+    </style>
+</head>
+<body>
+    <div class="header">
+        <div class="header-left">
+            <h1>メモ帳</h1>
+            <div class="status" id="status">保存済み</div>
+        </div>
+        <div class="header-right">
+            <button class="btn" id="jumpToTop">文頭</button>
+            <button class="btn" id="jumpToBottom">文末</button>
+            <button class="btn" id="selectAll">全選択</button>
+            <button class="btn" id="formatJson">JSON整形</button>
+            <button class="btn" id="decodeUrl">URLデコード</button>
+            <button class="btn" id="removeLineBreaks">改行削除</button>
+            <button class="btn" id="exportFile">保存</button>
+            <button class="btn" id="clearAll">クリア</button>
+        </div>
+    </div>
+    <div class="editor-container">
+        <textarea id="editor" placeholder="ここに入力してください..."></textarea>
+    </div>
+
+    <script>
+        const editor = document.getElementById('editor');
+        const status = document.getElementById('status');
+        const jumpToTopBtn = document.getElementById('jumpToTop');
+        const jumpToBottomBtn = document.getElementById('jumpToBottom');
+        const selectAllBtn = document.getElementById('selectAll');
+        const formatJsonBtn = document.getElementById('formatJson');
+        const decodeUrlBtn = document.getElementById('decodeUrl');
+        const removeLineBreaksBtn = document.getElementById('removeLineBreaks');
+        const exportFileBtn = document.getElementById('exportFile');
+        const clearAllBtn = document.getElementById('clearAll');
+        const STORAGE_KEY = 'notepad-content';
+        let saveTimeout;
+
+        // ローカルストレージから読み込み
+        function loadContent() {
+            const saved = localStorage.getItem(STORAGE_KEY);
+            if (saved !== null) {
+                editor.value = saved;
+            }
+        }
+
+        // ローカルストレージに保存
+        function saveContent() {
+            localStorage.setItem(STORAGE_KEY, editor.value);
+            status.textContent = '保存済み';
+            status.classList.add('saved');
+        }
+
+        // 入力時の処理
+        editor.addEventListener('input', () => {
+            status.textContent = '編集中...';
+            status.classList.remove('saved');
+
+            // デバウンス処理：入力が止まって500ms後に保存
+            clearTimeout(saveTimeout);
+            saveTimeout = setTimeout(() => {
+                saveContent();
+            }, 500);
+        });
+
+        // ページ読み込み時にコンテンツを復元
+        window.addEventListener('load', loadContent);
+
+        // ページを離れる前に保存
+        window.addEventListener('beforeunload', () => {
+            if (editor.value !== localStorage.getItem(STORAGE_KEY)) {
+                saveContent();
+            }
+        });
+
+        // Ctrl+S / Cmd+S で手動保存
+        editor.addEventListener('keydown', (e) => {
+            if ((e.ctrlKey || e.metaKey) && e.key === 's') {
+                e.preventDefault();
+                saveContent();
+            }
+        });
+
+        // 選択範囲の改行を削除
+        removeLineBreaksBtn.addEventListener('click', () => {
+            const start = editor.selectionStart;
+            const end = editor.selectionEnd;
+
+            if (start === end) {
+                // 選択されていない場合は何もしない
+                return;
+            }
+
+            const selectedText = editor.value.substring(start, end);
+            const textWithoutLineBreaks = selectedText.replace(/\n/g, '');
+
+            // 選択範囲を改行なしテキストで置換
+            editor.value = editor.value.substring(0, start) +
+                          textWithoutLineBreaks +
+                          editor.value.substring(end);
+
+            // カーソル位置を調整
+            editor.selectionStart = start;
+            editor.selectionEnd = start + textWithoutLineBreaks.length;
+
+            // フォーカスを戻す
+            editor.focus();
+
+            // 変更を保存
+            status.textContent = '編集中...';
+            status.classList.remove('saved');
+            clearTimeout(saveTimeout);
+            saveTimeout = setTimeout(() => {
+                saveContent();
+            }, 500);
+        });
+
+        // 一括クリア
+        clearAllBtn.addEventListener('click', () => {
+            if (editor.value.length > 0) {
+                if (confirm('すべての内容を削除しますか？')) {
+                    editor.value = '';
+                    editor.focus();
+                    saveContent();
+                }
+            }
+        });
+
+        // 文頭にジャンプ
+        jumpToTopBtn.addEventListener('click', () => {
+            editor.focus();
+            editor.setSelectionRange(0, 0);
+            editor.scrollTop = 0;
+        });
+
+        // 文末にジャンプ
+        jumpToBottomBtn.addEventListener('click', () => {
+            editor.focus();
+            const length = editor.value.length;
+            editor.setSelectionRange(length, length);
+            editor.scrollTop = editor.scrollHeight;
+        });
+
+        // 全選択
+        selectAllBtn.addEventListener('click', () => {
+            editor.focus();
+            editor.select();
+        });
+
+        // JSON整形
+        formatJsonBtn.addEventListener('click', () => {
+            const start = editor.selectionStart;
+            const end = editor.selectionEnd;
+
+            if (start === end) {
+                // 選択されていない場合は何もしない
+                alert('JSONを選択してください');
+                return;
+            }
+
+            const selectedText = editor.value.substring(start, end);
+
+            try {
+                // JSONをパースして整形
+                const jsonObj = JSON.parse(selectedText);
+                const formattedJson = JSON.stringify(jsonObj, null, 2);
+
+                // 選択範囲を整形されたJSONで置換
+                editor.value = editor.value.substring(0, start) +
+                              formattedJson +
+                              editor.value.substring(end);
+
+                // カーソル位置を調整
+                editor.selectionStart = start;
+                editor.selectionEnd = start + formattedJson.length;
+
+                // フォーカスを戻す
+                editor.focus();
+
+                // 変更を保存
+                status.textContent = '編集中...';
+                status.classList.remove('saved');
+                clearTimeout(saveTimeout);
+                saveTimeout = setTimeout(() => {
+                    saveContent();
+                }, 500);
+            } catch (e) {
+                alert('有効なJSONではありません: ' + e.message);
+            }
+        });
+
+        // ファイルにエクスポート
+        exportFileBtn.addEventListener('click', () => {
+            const text = editor.value;
+
+            if (text.length === 0) {
+                alert('保存する内容がありません');
+                return;
+            }
+
+            // 現在の日時からファイル名を生成
+            const now = new Date();
+            const timestamp = now.getFullYear() +
+                            String(now.getMonth() + 1).padStart(2, '0') +
+                            String(now.getDate()).padStart(2, '0') + '_' +
+                            String(now.getHours()).padStart(2, '0') +
+                            String(now.getMinutes()).padStart(2, '0') +
+                            String(now.getSeconds()).padStart(2, '0');
+            const filename = `memo_${timestamp}.txt`;
+
+            // Blobを作成してダウンロード
+            const blob = new Blob([text], { type: 'text/plain' });
+            const url = URL.createObjectURL(blob);
+            const a = document.createElement('a');
+            a.href = url;
+            a.download = filename;
+            document.body.appendChild(a);
+            a.click();
+            document.body.removeChild(a);
+            URL.revokeObjectURL(url);
+        });
+
+        // URLデコード（再帰的に完全デコード）
+        function fullyDecodeURIComponent(str) {
+            let decoded = str;
+            let previous;
+            // 変化がなくなるまでデコードを繰り返す
+            do {
+                previous = decoded;
+                try {
+                    decoded = decodeURIComponent(decoded);
+                } catch (e) {
+                    // デコードエラーが発生したら現在の値を返す
+                    break;
+                }
+            } while (decoded !== previous);
+            return decoded;
+        }
+
+        // URLデコード
+        decodeUrlBtn.addEventListener('click', () => {
+            const start = editor.selectionStart;
+            const end = editor.selectionEnd;
+
+            if (start === end) {
+                alert('URLを選択してください');
+                return;
+            }
+
+            const selectedText = editor.value.substring(start, end).trim();
+
+            try {
+                // URLをパース
+                const urlObj = new URL(selectedText);
+                const params = urlObj.searchParams;
+
+                if (params.toString() === '') {
+                    alert('GETパラメータが見つかりません');
+                    return;
+                }
+
+                // デコード済みパラメータを整形（再帰的にデコード）
+                const decodedParams = [];
+                for (const [key, value] of params) {
+                    const fullyDecodedValue = fullyDecodeURIComponent(value);
+                    decodedParams.push(`${key}=${fullyDecodedValue}`);
+                }
+
+                // URLの後に改行してパラメータを挿入
+                const decodedText = selectedText + '\n' + decodedParams.join('\n');
+
+                editor.value = editor.value.substring(0, start) +
+                              decodedText +
+                              editor.value.substring(end);
+
+                // カーソル位置を調整
+                editor.selectionStart = start;
+                editor.selectionEnd = start + decodedText.length;
+
+                // フォーカスを戻す
+                editor.focus();
+
+                // 変更を保存
+                status.textContent = '編集中...';
+                status.classList.remove('saved');
+                clearTimeout(saveTimeout);
+                saveTimeout = setTimeout(() => {
+                    saveContent();
+                }, 500);
+            } catch (e) {
+                alert('有効なURLではありません: ' + e.message);
+            }
+        });
+    </script>
+</body>
+</html>
